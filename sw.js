@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scrapbook-pwa-v2';
+const CACHE_NAME = 'scrapbook-pwa-v3';
 const STATIC_ASSETS = [
   './assets/css/style.css',
   './assets/js/offline-sync.js',
@@ -8,7 +8,9 @@ const STATIC_ASSETS = [
   './trips.php',
   './parties.php',
   './payments.php',
-  './reports.php'
+  './expenses.php',
+  './reports.php',
+  './settings.php'
 ];
 
 self.addEventListener('install', (event) => {

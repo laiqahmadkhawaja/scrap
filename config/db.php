@@ -21,12 +21,15 @@ try {
         ]
     );
 } catch (PDOException $e) {
-    die('<div style="font-family:sans-serif;padding:2rem;max-width:600px;margin:2rem auto;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:8px;">
-        <h3>Database Connection Error</h3>
-        <p>Make sure MySQL is running in XAMPP and <code>database.sql</code> is imported.</p>
-        <small>' . htmlspecialchars($e->getMessage()) . '</small>
+    error_log('ScrapBook DB Error: ' . $e->getMessage());
+    die('<div style="font-family:sans-serif;padding:2rem;max-width:560px;margin:2rem auto;border:1px solid #f5c2c7;background:#f8d7da;color:#842029;border-radius:10px;">
+        <h3 style="margin-top:0;">Database Connection Error</h3>
+        <p style="margin-bottom:0;">Unable to connect to the database. Please ensure MySQL is running and <code>database.sql</code> is imported.</p>
     </div>');
 }
+
+require_once __DIR__ . '/../includes/migrate.php';
+run_auto_migrations($pdo);
 
 function e(string $str): string {
     return htmlspecialchars($str, ENT_QUOTES, 'UTF-8');
@@ -37,11 +40,14 @@ function normalize_phone(string $phone): string {
 }
 
 function format_rs(float $amount): string {
-    return 'Rs. ' . number_format($amount, 0);
+    $cur = $_SESSION['company_currency'] ?? 'Rs.';
+    $prefix = $amount < 0 ? '-' : '';
+    return $prefix . $cur . ' ' . number_format(abs($amount), 0);
 }
 
 function format_kg(float $kg): string {
-    return number_format($kg, 1) . ' kg';
+    $unit = $_SESSION['company_weight_unit'] ?? 'kg';
+    return number_format($kg, 1) . ' ' . $unit;
 }
 
 function set_flash(string $type, string $msg): void {
@@ -55,4 +61,45 @@ function get_flash(): ?array {
         return $f;
     }
     return null;
+}
+
+function csrf_token(): string {
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
+}
+
+function csrf_field(): string {
+    return '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '">';
+}
+
+function verify_csrf(): bool {
+    $token = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+    return $token !== '' && !empty($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token);
+}
+
+function require_valid_csrf(): void {
+    if (!verify_csrf()) {
+        set_flash('danger', 'Security token expired. Please try again.');
+        header('Location: ' . ($_SERVER['HTTP_REFERER'] ?? 'index.php'));
+        exit;
+    }
+}
+
+function generate_tx_id(): string {
+    return bin2hex(random_bytes(16));
+}
+
+function tx_field(): string {
+    return '<input type="hidden" name="client_tx_id" value="' . e(generate_tx_id()) . '">';
+}
+
+function is_duplicate_tx(PDO $pdo, string $table, int $companyId, ?string $txId): bool {
+    if (empty($txId)) return false;
+    $allowed = ['trips', 'purchases', 'sales', 'expenses', 'payments'];
+    if (!in_array($table, $allowed, true)) return false;
+    $stmt = $pdo->prepare("SELECT id FROM {$table} WHERE company_id = ? AND client_tx_id = ? LIMIT 1");
+    $stmt->execute([$companyId, $txId]);
+    return (bool) $stmt->fetchColumn();
 }
